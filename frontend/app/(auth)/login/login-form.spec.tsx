@@ -14,7 +14,7 @@ import { LoginForm } from "./login-form";
 beforeEach(() => {
   vi.clearAllMocks();
   query = "";
-  vi.mocked(login).mockResolvedValue({});
+  vi.mocked(login).mockResolvedValue({ role: "site_admin" });
 });
 
 const fill = async (id = "admin@site.org", pw = "secret") => {
@@ -47,6 +47,14 @@ describe("LoginForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(login).toHaveBeenCalledWith("admin@site.org", "secret"));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/alerts"));
+  });
+
+  it("sends a super admin to the sites page instead", async () => {
+    vi.mocked(login).mockResolvedValue({ role: "super_admin" });
+    render(<LoginForm />);
+    await fill("root@weartech.com");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/sites"));
   });
 
   it("shows the error as an alert and stays on the page", async () => {

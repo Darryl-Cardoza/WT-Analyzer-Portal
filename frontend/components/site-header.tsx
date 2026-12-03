@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ZoneToggle } from "@/components/zone-toggle";
 import { ME_CHANGED, getMe } from "@/lib/api";
@@ -15,6 +15,7 @@ const loadMe = (_version: number) => getMe();
 
 export function SiteHeader() {
   const { replace } = useRouter();
+  const onAdminPage = /^\/(sites|organizations?)(\/|$)/.test(usePathname()); // those pages are about every site, not the chosen one
   const [version, setVersion] = useState(0);
   const { data } = useApi(loadMe, version);
   const [lastMe, setLastMe] = useState<Me | null>(null);
@@ -31,17 +32,22 @@ export function SiteHeader() {
   const choice = useZoneChoice();
   if (!me) return <SiteHeaderFallback />; // loading (an ended session is sent to the login page by useApi)
 
-  const siteLabel = siteZoneLabel(me.site.timeZone);
+  const site = onAdminPage ? null : me.site; // null for a super admin until they choose a site: nothing about a site to show then
+  const siteLabel = site && siteZoneLabel(site.timeZone);
   return (
     <header className="flex items-center justify-between gap-4 border-b border-line bg-white px-4 py-3 md:px-8">
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold">{me.site.name ?? "Your site"}</div>
-        <div className="text-[11px] text-muted">
-          Times shown in {choice === "utc" ? "UTC" : `${siteLabel} (${me.site.timeZone})`}
-        </div>
+        {site && (
+          <>
+            <div className="truncate text-sm font-semibold">{site.name ?? "Your site"}</div>
+            <div className="text-[11px] text-muted">
+              Times shown in {choice === "utc" ? "UTC" : `${siteLabel} (${site.timeZone})`}
+            </div>
+          </>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-3">
-        <ZoneToggle choice={choice} siteLabel={siteLabel} />
+        {site && <ZoneToggle choice={choice} siteLabel={siteLabel!} />}
         <span className="hidden max-w-[14rem] truncate text-xs text-muted sm:inline">{me.weartechUserId}</span>
         <button
           type="button"

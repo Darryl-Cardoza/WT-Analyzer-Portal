@@ -71,7 +71,7 @@ export function buildConfig({ hashes, apiOrigin: api }) {
     routes: [
       { route: "/", redirect: "/alerts/", statusCode: 302 },
       // The pages are folders (trailingSlash); these make the address without the slash work too, query string kept.
-      ...["login", "alerts", "alert"].map((page) => ({ route: `/${page}`, rewrite: `/${page}/index.html` })),
+      ...["login", "alerts", "alert", "sites", "organizations", "organization"].map((page) => ({ route: `/${page}`, rewrite: `/${page}/index.html` })),
     ],
     responseOverrides: { 404: { rewrite: "/404.html" } },
     globalHeaders: {

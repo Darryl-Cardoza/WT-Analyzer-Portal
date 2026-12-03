@@ -62,7 +62,7 @@ const group = (name: string) => screen.getByRole("group", { name });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(getMe).mockResolvedValue({ weartechUserId: "a@b.c", site: { id: "1", name: "Site", timeZone: "America/Los_Angeles" } });
+  vi.mocked(getMe).mockResolvedValue({ weartechUserId: "a@b.c", role: "site_admin", site: { id: "1", name: "Site", timeZone: "America/Los_Angeles" } });
   vi.mocked(useZoneChoice).mockReturnValue("site");
   vi.mocked(searchAlerts).mockResolvedValue(reply([]));
 });

@@ -36,7 +36,7 @@ export function LoginForm() {
       setPending(false);
       return;
     }
-    replace("/alerts"); // stays pending: the page is about to change, and a second submit must not happen
+    replace(result.role === "super_admin" ? "/sites" : "/alerts"); // stays pending: the page is about to change, and a second submit must not happen
   }
 
   return (

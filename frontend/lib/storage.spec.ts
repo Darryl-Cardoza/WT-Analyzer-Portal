@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SESSION_KEY, clearToken, getToken, setToken } from "./session";
+import { SESSION_KEY, clearToken, getRole, getToken, getUser, setToken } from "./session";
 import { ZONE_KEY } from "./timezone";
 import { getZoneChoice, setZoneChoice, useZoneChoice } from "./zone-pref";
 
@@ -33,6 +33,28 @@ describe("session token (sessionStorage)", () => {
     vi.setSystemTime(60_000);
     expect(getToken()).toBeNull();
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it("remembers the role: a site admin unless the API said super admin, and also when nothing usable is stored", () => {
+    expect(getRole()).toBe("site_admin"); // nothing stored
+    setToken("tok", 60);
+    expect(getRole()).toBe("site_admin");
+    setToken("tok", 60, "super_admin");
+    expect(getRole()).toBe("super_admin");
+    sessionStorage.setItem(SESSION_KEY, "not json");
+    expect(getRole()).toBe("site_admin");
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token: "t", role: "root" }));
+    expect(getRole()).toBe("site_admin");
+  });
+
+  it("remembers who signed in, and has nobody when nothing usable is stored", () => {
+    expect(getUser()).toBeNull();
+    setToken("tok", 60, "super_admin", "root@weartech.com");
+    expect(getUser()).toBe("root@weartech.com");
+    setToken("tok", 60);
+    expect(getUser()).toBeNull();
+    sessionStorage.setItem(SESSION_KEY, "not json");
+    expect(getUser()).toBeNull();
   });
 
   it("clearToken removes it", () => {
