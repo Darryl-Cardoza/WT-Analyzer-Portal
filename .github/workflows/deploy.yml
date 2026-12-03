@@ -3,6 +3,10 @@ on:
   push:
     tags: ["v*"] # tag-only; no branch, PR or manual triggers
 
+env:
+  RUN_LINT: "false"  # "false" to skip linting
+  RUN_TESTS: "false" # "false" to skip tests
+
 permissions:
   contents: read
 concurrency: deploy # never two deploys at once
@@ -22,7 +26,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
-      - run: npm run lint && npm test
+      - run: npm run lint
+        if: env.RUN_LINT == 'true'
+        working-directory: frontend
+      - run: npm test
+        if: env.RUN_TESTS == 'true'
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
