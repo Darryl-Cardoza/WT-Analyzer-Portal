@@ -259,3 +259,110 @@ export function clearMeCache() {
   cachedMe = null;
   if (typeof window !== "undefined") window.dispatchEvent(new Event(ME_CHANGED));
 }
+
+// ---- People of a site: residents, caregivers and devices, through the main API as it is. A site admin and a super admin
+// use the same routes; a super admin's site is the one they chose, a site admin's is their own.
+
+async function currentSiteId(): Promise<string> {
+  const id = getRole() === "super_admin" ? getSite()?.id : (await getMe()).site?.id;
+  if (!id) throw new ApiError(400, "Choose a site first");
+  return id;
+}
+
+export interface Device {
+  deviceId: string;
+  name: string | null;
+  active: boolean;
+}
+export interface Caregiver {
+  id: string;
+  email: string;
+  name: string;
+}
+export interface Resident extends Caregiver {
+  room: string | null;
+  fallProfile: string | null;
+  devices: Device[];
+}
+
+interface UserDoc {
+  _id: string;
+  weartechUserId?: string;
+  firstname?: string;
+  lastname?: string;
+  roomNo?: string;
+  fallProfile?: string;
+  deviceList?: { deviceId: string; deviceName?: string; isActive?: boolean }[];
+}
+const toCaregiver = (d: UserDoc): Caregiver => ({ id: d._id, email: d.weartechUserId ?? "", name: [d.firstname, d.lastname].filter(Boolean).join(" ") || d.weartechUserId || "Unnamed" });
+const toResident = (d: UserDoc): Resident => ({
+  ...toCaregiver(d),
+  room: d.roomNo || null,
+  fallProfile: d.fallProfile ?? null,
+  devices: (d.deviceList ?? []).map((v) => ({ deviceId: v.deviceId, name: v.deviceName || null, active: v.isActive === true })),
+});
+
+/** The residents and caregivers of the site being worked in. A site with no residents has an empty list (the API answers 404). */
+export async function getPeople() {
+  const siteId = await currentSiteId();
+  const [staff, residents] = await Promise.all([
+    mainFetch<{ caregivers?: UserDoc[] }>("/admin/fetch-staff-list", { siteId, phoneConfiguration: PHONE }),
+    orEmpty(mainFetch<UserDoc[]>("/admin/fetch-resident-list", { siteId, phoneConfiguration: PHONE })),
+  ]);
+  return { caregivers: (staff?.caregivers ?? []).map(toCaregiver), residents: residents.map(toResident) };
+}
+
+/** POST a form with a photo to a main API route that needs only the key. Registering answers 200 with Code "2" when it refuses (e.g. the email is taken). */
+async function mainForm(path: string, fields: Record<string, string>, photo: File) {
+  if (!API_KEY) throw new Error("NEXT_PUBLIC_API_KEY is not set: rebuild with it in the environment.");
+  const body = new FormData();
+  for (const [key, value] of Object.entries(fields)) body.set(key, value);
+  body.set("profileImage", photo);
+  const res = await fetch(`${MAIN_API_URL}${path}`, { method: "POST", headers: { "x-api-key": API_KEY, "ngrok-skip-browser-warning": "true" }, body, cache: "no-store" });
+  const answer = (await res.json().catch(() => null)) as { Code?: unknown; message?: unknown } | null;
+  if (!res.ok || answer?.Code !== "0") throw new ApiError(res.ok ? 400 : res.status, typeof answer?.message === "string" ? answer.message : `Request failed (${res.status})`);
+}
+
+/** What both new-person forms send. `dob` is MM-DD-YYYY. */
+export interface NewPerson {
+  email: string;
+  password: string;
+  firstname: string;
+  lastname: string;
+  contact: string;
+  emergencyContact: string;
+  dob: string;
+  photo: File;
+}
+
+const person = (p: NewPerson) => ({
+  email: p.email,
+  password: p.password,
+  firstname: p.firstname,
+  lastname: p.lastname,
+  contact: p.contact,
+  emergencyContact: p.emergencyContact,
+  dob: p.dob,
+  userSubscription: "DETECT",
+  phoneConfiguration: JSON.stringify(PHONE),
+});
+
+/** Registers a caregiver, then adds them to the site. */
+export async function addCaregiver(p: NewPerson) {
+  const siteId = await currentSiteId();
+  const workSchedule = JSON.stringify({ startTime: "", endTime: "", days: "" });
+  await mainForm("/admin/register", { ...person(p), userClass: "CAREGIVER", workSchedule, jobDescription: "", department: "" }, p.photo);
+  await mainFetch("/admin/add-caregiver", { siteId, caregiverUserId: p.email.toLowerCase(), phoneConfiguration: PHONE });
+}
+
+/** Registers a resident, then adds them to the site under the given caregivers. */
+export async function addResident(p: NewPerson & { fallProfile: string; caregiverIds: string[]; baseLatitude: string; baseLongitude: string }) {
+  const siteId = await currentSiteId();
+  const baseLocation = JSON.stringify({ baseLatitude: p.baseLatitude, baseLongitude: p.baseLongitude });
+  await mainForm("/auth/register", { ...person(p), userClass: "RESIDENT", fallProfile: p.fallProfile, profileColor: "#8E44AD", baseLocation }, p.photo);
+  await mainFetch("/admin/add-resident", { siteId, residentUserId: p.email.toLowerCase(), caregiverId: p.caregiverIds.join(","), phoneConfiguration: PHONE });
+}
+
+/** Adds a device to a resident. `deviceId` is 8 digits. */
+export const addDevice = (residentId: string, device: { deviceId: string; deviceName: string }) =>
+  mainFetch("/v3/device/add-device", { userId: residentId, device: { ...device, deviceMacId: "" }, phoneConfiguration: PHONE });

@@ -6,7 +6,7 @@ vi.hoisted(() => {
 });
 vi.mock("./session", () => ({ getToken: vi.fn(), clearToken: vi.fn(), getRole: vi.fn(() => "site_admin"), getUser: vi.fn(() => null), getSite: vi.fn(() => null) }));
 
-import { API_URL, ApiError, PHONE, SessionError, apiFetch, apiPost, createOrganization, createSite, getAlert, getMe, getOrganizationSites, getOrganizations, getSites, searchAlerts } from "./api";
+import { API_URL, ApiError, PHONE, SessionError, addCaregiver, addDevice, addResident, apiFetch, apiPost, createOrganization, createSite, getAlert, getMe, getOrganizationSites, getOrganizations, getPeople, getSites, searchAlerts } from "./api";
 import { clearToken, getRole, getSite, getToken, getUser } from "./session";
 
 const fetchMock = vi.fn();
@@ -277,5 +277,76 @@ describe("apiPost", () => {
     expect(clearToken).toHaveBeenCalledTimes(1);
     reply(400, { message: "batteryThreshold must be a number" });
     expect(await apiPost("/x", {}).catch((e) => e)).toMatchObject({ status: 400, message: "batteryThreshold must be a number" });
+  });
+});
+
+describe("people of a site", () => {
+  const MAIN = `${new URL(API_URL).origin}/api`;
+  const urls = () => fetchMock.mock.calls.map((c) => String(c[0]).replace(MAIN, ""));
+  const photo = new File(["x"], "me.png", { type: "image/png" });
+  const person = { email: "A@B.org", password: "Pw-1234x", firstname: "Ann", lastname: "Lee", contact: "555", emergencyContact: "556", dob: "01-02-1950", photo };
+  beforeEach(() => {
+    vi.mocked(getRole).mockReturnValue("super_admin");
+    vi.mocked(getSite).mockReturnValue({ id: "s9", name: "Gordon Manor" });
+  });
+
+  it("getPeople reads both lists for the chosen site and treats no residents (404) as empty", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("fetch-staff-list")
+        ? { status: 200, ok: true, json: async () => ({ data: { caregivers: [{ _id: "c1", weartechUserId: "cg@x.org", firstname: "Cy", lastname: "Gee" }] } }) }
+        : { status: 404, ok: false, json: async () => ({ message: "No resident found" }) },
+    );
+    await expect(getPeople()).resolves.toEqual({ caregivers: [{ id: "c1", email: "cg@x.org", name: "Cy Gee" }], residents: [] });
+    expect(urls().sort()).toEqual(["/admin/fetch-resident-list", "/admin/fetch-staff-list"]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ siteId: "s9" });
+  });
+
+  it("getPeople maps residents with their devices", async () => {
+    fetchMock.mockImplementation(async (url: string) => ({
+      status: 200,
+      ok: true,
+      json: async () => ({ data: url.endsWith("fetch-staff-list") ? { caregivers: [] } : [{ _id: "r1", weartechUserId: "r@x.org", firstname: "Rae", roomNo: "12", fallProfile: "high", deviceList: [{ deviceId: "12345678", deviceName: "Watch", isActive: true }] }] }),
+    }));
+    const { residents } = await getPeople();
+    expect(residents).toEqual([{ id: "r1", email: "r@x.org", name: "Rae", room: "12", fallProfile: "high", devices: [{ deviceId: "12345678", name: "Watch", active: true }] }]);
+  });
+
+  it("asks a super admin with no site to choose one", async () => {
+    vi.mocked(getSite).mockReturnValue(null);
+    await expect(getPeople()).rejects.toMatchObject({ status: 400, message: "Choose a site first" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("addCaregiver registers (key only, no token), then adds them to the site by lower-case email", async () => {
+    reply(200, { Code: "0", data: {} });
+    await addCaregiver(person);
+    expect(urls()).toEqual(["/admin/register", "/admin/add-caregiver"]);
+    const first = fetchMock.mock.calls[0][1];
+    expect(first.headers).not.toHaveProperty("x-access-token");
+    expect(first.body.get("userClass")).toBe("CAREGIVER");
+    expect(first.body.get("profileImage")).toBeInstanceOf(File);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ siteId: "s9", caregiverUserId: "a@b.org" });
+  });
+
+  it("addResident registers, then adds them under the chosen caregivers", async () => {
+    reply(200, { Code: "0", data: {} });
+    await addResident({ ...person, fallProfile: "low", caregiverIds: ["c1", "c2"], baseLatitude: "40.5", baseLongitude: "-74.1" });
+    expect(urls()).toEqual(["/auth/register", "/admin/add-resident"]);
+    expect(fetchMock.mock.calls[0][1].body.get("fallProfile")).toBe("low");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body.get("baseLocation"))).toEqual({ baseLatitude: "40.5", baseLongitude: "-74.1" });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ siteId: "s9", residentUserId: "a@b.org", caregiverId: "c1,c2" });
+  });
+
+  it("a refused registration (200 with another Code, e.g. the email is taken) is an error and nothing is added to the site", async () => {
+    reply(200, { Code: "2", message: "User already exists" });
+    await expect(addCaregiver(person)).rejects.toMatchObject({ status: 400, message: "User already exists" });
+    expect(urls()).toEqual(["/admin/register"]);
+  });
+
+  it("addDevice targets the resident", async () => {
+    reply(200, { data: {} });
+    await addDevice("r1", { deviceId: "12345678", deviceName: "Watch" });
+    expect(urls()).toEqual(["/v3/device/add-device"]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ userId: "r1", device: { deviceId: "12345678", deviceName: "Watch" } });
   });
 });
