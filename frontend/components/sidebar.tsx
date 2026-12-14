@@ -8,6 +8,7 @@ import { Logo } from "./logo";
 // `active` also covers the alert detail page (/alert/), which belongs to the Alerts section.
 const NAV = [
   { href: "/alerts/", label: "Alerts", active: (path: string) => /^\/alerts?(\/|$)/.test(path) },
+  { href: "/residents/", label: "Residents", active: (path: string) => /^\/residents(\/|$)/.test(path) },
   { href: "/site-settings/", label: "Site Settings", active: (path: string) => /^\/site-settings(\/|$)/.test(path) },
 ];
 

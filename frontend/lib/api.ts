@@ -1,4 +1,5 @@
 import type { AlertDetail, SearchResponse } from "./alerts";
+import type { Resident } from "./residents";
 import { clearToken, getToken } from "./session";
 
 // The analyzer API: Mahi-Backend's /api/alert-analyzer routes, called straight from the browser. NEXT_PUBLIC_ values are
@@ -71,6 +72,9 @@ export function searchAlerts(params: { email?: string; date?: string; time?: str
   for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
   return apiFetch<SearchResponse>(`/alerts?${query}`);
 }
+
+/** Every resident at the admin's site, with last location and raised alerts. */
+export const getResidents = () => apiFetch<{ count: number; residents: Resident[] }>("/residents");
 
 export interface FallProfile {
   softFallProbability: number | null;
