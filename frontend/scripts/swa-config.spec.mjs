@@ -141,7 +141,7 @@ describe("buildConfig", () => {
   it("redirects the home page to the alerts and serves the pages without the trailing slash too (query kept)", () => {
     const by = Object.fromEntries(config.routes.map((r) => [r.route, r]));
     expect(by["/"]).toEqual({ route: "/", redirect: "/alerts/", statusCode: 302 });
-    for (const p of ["login", "alerts", "alert"]) expect(by[`/${p}`]).toEqual({ route: `/${p}`, rewrite: `/${p}/index.html` });
+    for (const p of ["login", "alerts", "alert", "sites", "organizations", "organization"]) expect(by[`/${p}`]).toEqual({ route: `/${p}`, rewrite: `/${p}/index.html` });
   });
   it("answers an unknown address with the 404 page", () => {
     expect(config.responseOverrides["404"]).toEqual({ rewrite: "/404.html" });

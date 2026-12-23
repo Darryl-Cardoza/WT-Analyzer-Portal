@@ -9,15 +9,19 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
 }));
 vi.mock("next/font/google", () => ({ Poppins: () => ({ variable: "poppins-var" }) }));
-vi.mock("@/lib/session", () => ({ getToken: vi.fn(() => "tok") })); // a signed-in visitor: the gate lets the shell through
+vi.mock("@/lib/session", () => ({ getToken: vi.fn(() => "tok"), getRole: vi.fn(() => "site_admin"), getSite: vi.fn(() => null) })); // a signed-in site admin: the gate lets the shell through
 // The views have their own specs; the page shells only need to place them.
 vi.mock("@/components/site-header", () => ({ SiteHeader: () => <div data-testid="header" />, SiteHeaderFallback: () => <div /> }));
 vi.mock("./(app)/alerts/alerts-view", () => ({ AlertsView: () => <div data-testid="alerts-view" />, AlertsSkeleton: () => <div /> }));
 vi.mock("./(app)/alert/alert-detail-view", () => ({ AlertDetailView: () => <div data-testid="detail-view" />, AlertDetailSkeleton: () => <div /> }));
+vi.mock("./(app)/sites/sites-view", () => ({ SitesView: () => <div data-testid="sites-view" /> }));
+vi.mock("./(app)/organizations/organizations-view", () => ({ OrganizationsView: () => <div data-testid="organizations-view" /> }));
 
 import AppLayout from "./(app)/layout";
 import AlertsPage from "./(app)/alerts/page";
 import AlertPage from "./(app)/alert/page";
+import SitesPage from "./(app)/sites/page";
+import OrganizationsPage from "./(app)/organizations/page";
 import LoginPage from "./(auth)/login/page";
 import RootLayout from "./layout";
 import Home from "./page";
@@ -43,6 +47,16 @@ describe("pages", () => {
   it("the alert page renders the detail view", () => {
     render(<AlertPage />);
     expect(screen.getByTestId("detail-view")).toBeTruthy();
+  });
+
+  it("the sites page renders the sites view", () => {
+    render(<SitesPage />);
+    expect(screen.getByTestId("sites-view")).toBeTruthy();
+  });
+
+  it("the organizations page renders the organizations view", () => {
+    render(<OrganizationsPage />);
+    expect(screen.getByTestId("organizations-view")).toBeTruthy();
   });
 
   it("the login page has the welcome heading, the form and the logo", () => {

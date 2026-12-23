@@ -56,7 +56,7 @@ export function AlertsView() {
 function AlertsResults({ me }: { me: Me }) {
   const sp = useSearchParams();
   const choice = useZoneChoice();
-  const zone = displayZone(choice, me.site.timeZone); // the zone the search is read in and the results are shown in
+  const zone = displayZone(choice, me.site?.timeZone ?? "UTC"); // the gate keeps super admins (no site) off this page // the zone the search is read in and the results are shown in
   const email = param(sp, "email");
   const date = param(sp, "date") ?? todayIn(zone); // default: today in that zone
   const time = param(sp, "time");

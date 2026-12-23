@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_KEY = "test-key"; // the main API's key, read once when lib/api loads
+});
 vi.mock("./session", () => ({ getToken: vi.fn(), setToken: vi.fn(() => true), clearToken: vi.fn() }));
 
-import { API_URL } from "./api";
+import { API_URL, PHONE } from "./api";
 import { login, logout } from "./auth";
 import { clearToken, setToken } from "./session";
 
@@ -37,10 +40,51 @@ describe("login", () => {
     });
   });
 
-  it("stores the token for its lifetime and reports no error on success", async () => {
+  it("stores the token for its lifetime and reports the role (a site admin when the API does not say)", async () => {
     fetchMock.mockResolvedValue(ok({ accessToken: "tok", expiresInSeconds: 43200 }));
-    expect(await login("admin@site.org", "pw")).toEqual({});
+    expect(await login("admin@site.org", "pw")).toEqual({ role: "site_admin" });
     expect(setToken).toHaveBeenCalledWith("tok", 43200);
+  });
+
+  describe("a WearTech super admin (the analyzer login answers 403: not a site admin)", () => {
+    const MAIN_LOGIN = `${new URL(API_URL).origin}/api/auth/login`;
+    const mainAnswer = (data: unknown) => ok({ Code: 200, data });
+    const asSuper = () => fetchMock.mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValueOnce(mainAnswer({ token: "main-tok", userClass: "WEARTECH_SUPER_ADMIN", weartechUserId: "root@weartech.com" }));
+
+    it("signs in through the main API's login with the key, and stores the token, role and user", async () => {
+      asSuper();
+      expect(await login(" root@weartech.com ", "pw")).toEqual({ role: "super_admin" });
+      const [url, init] = fetchMock.mock.calls[1];
+      expect(url).toBe(MAIN_LOGIN);
+      expect(init.headers).toEqual({ "content-type": "application/json", "x-api-key": "test-key" });
+      expect(JSON.parse(init.body)).toEqual({ weartechUserId: "root@weartech.com", password: "pw", phoneConfiguration: PHONE });
+      expect(setToken).toHaveBeenCalledWith("main-tok", 43200, "super_admin", "root@weartech.com");
+    });
+
+    it.each([
+      ["another userClass", { token: "t", userClass: "CAREGIVER" }],
+      ["no userClass", { token: "t" }],
+    ])("is not signed in for %s", async (_n, data) => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValueOnce(mainAnswer(data));
+      expect(await login("x@y.z", "pw")).toEqual({ error: "This account is not a site admin." });
+      expect(setToken).not.toHaveBeenCalled();
+    });
+
+    it("is not signed in when the main API refuses, or answers without a token", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValueOnce({ ok: false, status: 400 });
+      expect(await login("x@y.z", "pw")).toEqual({ error: "This account is not a site admin." });
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValueOnce(mainAnswer({ userClass: "WEARTECH_SUPER_ADMIN" }));
+      expect(await login("x@y.z", "pw")).toEqual({ error: "Something went wrong. Please try again." });
+      expect(setToken).not.toHaveBeenCalled();
+    });
+
+    it("reports an unreachable main API, and a browser that will not store the session", async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 403 }).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      expect(await login("x@y.z", "pw")).toEqual({ error: "Cannot reach the server. Please try again shortly." });
+      asSuper();
+      vi.mocked(setToken).mockReturnValue(false);
+      expect((await login("x@y.z", "pw")).error).toMatch(/browser/i);
+    });
   });
 
   it.each([

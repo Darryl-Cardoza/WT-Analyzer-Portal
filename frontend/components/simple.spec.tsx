@@ -14,6 +14,7 @@ import AppError from "@/app/(app)/error";
 import NotFound from "@/app/not-found";
 import { getMe, type Me } from "@/lib/api";
 import { logout } from "@/lib/auth";
+import { clearToken, setSite, setToken } from "@/lib/session";
 import { setZoneChoice, useZoneChoice } from "@/lib/zone-pref";
 import { FalsePositiveBadge, StatusBadge, TypeTag } from "./badges";
 import { ChipRow } from "./chip-row";
@@ -156,6 +157,60 @@ describe("Sidebar", () => {
     render(<Sidebar />);
     for (const l of screen.getAllByRole("link", { name: "Alerts" })) expect(l.getAttribute("aria-current")).toBeNull();
   });
+  it("shows a super admin only Sites and Organizations until a site is chosen", () => {
+    setToken("tok", 60, "super_admin");
+    pathname = "/sites/";
+    render(<Sidebar />);
+    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Site Settings" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Organizations" })).toHaveLength(2);
+    clearToken();
+  });
+  it("shows a super admin Sites, Organizations, Alerts and Site Settings once a site is chosen, with Sites highlighted on /sites/", () => {
+    setToken("tok", 60, "super_admin");
+    setSite("s1", "Gordon Manor");
+    pathname = "/alerts/";
+    render(<Sidebar />);
+    expect(screen.getAllByRole("link", { name: "Alerts" })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "Site Settings" })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "Sites" })).toHaveLength(2);
+    clearToken();
+  });
+  it.each(["/sites/", "/organizations/", "/organization/"])("hides a super admin's Alerts and Site Settings on %s even when a site is chosen", (path) => {
+    setToken("tok", 60, "super_admin");
+    setSite("s1", "Gordon Manor");
+    pathname = path;
+    render(<Sidebar />);
+    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Site Settings" })).toBeNull();
+    clearToken();
+  });
+  it("highlights a super admin's Sites link on /sites/", () => {
+    setToken("tok", 60, "super_admin");
+    pathname = "/sites/";
+    render(<Sidebar />);
+    const links = screen.getAllByRole("link", { name: "Sites" });
+    expect(links).toHaveLength(2);
+    for (const l of links) expect(l.getAttribute("aria-current")).toBe("page");
+    clearToken();
+  });
+  it("shows a super admin Organizations below Sites, highlighted on /organizations/ only", () => {
+    setToken("tok", 60, "super_admin");
+    pathname = "/organizations/";
+    render(<Sidebar />);
+    const orgLinks = screen.getAllByRole("link", { name: "Organizations" });
+    expect(orgLinks).toHaveLength(2);
+    for (const l of orgLinks) expect(l.getAttribute("aria-current")).toBe("page");
+    for (const l of screen.getAllByRole("link", { name: "Sites" })) expect(l.getAttribute("aria-current")).toBeNull();
+    clearToken();
+  });
+  it("keeps Organizations highlighted on an organization's page", () => {
+    setToken("tok", 60, "super_admin");
+    pathname = "/organization/";
+    render(<Sidebar />);
+    for (const l of screen.getAllByRole("link", { name: "Organizations" })) expect(l.getAttribute("aria-current")).toBe("page");
+    clearToken();
+  });
   it("highlights nothing on another path and in the fallback", () => {
     pathname = "/login";
     const { unmount } = render(<Sidebar />);
@@ -167,7 +222,28 @@ describe("Sidebar", () => {
 });
 
 describe("SiteHeader", () => {
-  const me = (site: Me["site"]) => ({ weartechUserId: "admin@site.org", site });
+  const me = (site: Me["site"]) => ({ weartechUserId: "admin@site.org", role: "site_admin" as const, site });
+  it("shows a super admin with no site chosen only their name and Sign out (no site, zone or toggle)", async () => {
+    vi.mocked(getMe).mockResolvedValue({ weartechUserId: "root@weartech.com", role: "super_admin", site: null });
+    vi.mocked(useZoneChoice).mockReturnValue("site");
+    render(<SiteHeader />);
+    expect(await screen.findByText("root@weartech.com")).toBeTruthy();
+    expect(screen.queryByText("WearTech Admin")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Time zone" })).toBeNull();
+    expect(screen.queryByText(/Times shown in/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+  it.each(["/sites/", "/organizations/", "/organization/"])("shows no site, zone or toggle on %s even when a site is chosen", async (path) => {
+    pathname = path;
+    vi.mocked(getMe).mockResolvedValue({ weartechUserId: "root@weartech.com", role: "super_admin", site: { id: "1", name: "Gordon Manor", timeZone: "Asia/Kolkata" } });
+    vi.mocked(useZoneChoice).mockReturnValue("site");
+    render(<SiteHeader />);
+    expect(await screen.findByText("root@weartech.com")).toBeTruthy();
+    expect(screen.queryByText("Gordon Manor")).toBeNull();
+    expect(screen.queryByText(/Times shown in/)).toBeNull();
+    expect(screen.queryByRole("group", { name: "Time zone" })).toBeNull();
+    pathname = "/alerts";
+  });
   it("shows the site, its zone, the admin, the toggle and Sign out", async () => {
     vi.mocked(getMe).mockResolvedValue(me({ id: "1", name: "Eskaton Gold River", timeZone: "America/Los_Angeles" }));
     vi.mocked(useZoneChoice).mockReturnValue("site");
@@ -238,10 +314,10 @@ describe("SiteHeader: site zone changed elsewhere", () => {
   it("loads /me again and shows the new zone, without a page reload", async () => {
     vi.mocked(useZoneChoice).mockReturnValue("site");
     vi.mocked(getMe).mockReset();
-    vi.mocked(getMe).mockResolvedValueOnce({ weartechUserId: "a@b.org", site: { id: "1", name: "Gordon Manor", timeZone: "Asia/Kolkata" } });
+    vi.mocked(getMe).mockResolvedValueOnce({ weartechUserId: "a@b.org", role: "site_admin", site: { id: "1", name: "Gordon Manor", timeZone: "Asia/Kolkata" } });
     render(<SiteHeader />);
     expect(await screen.findByText(/Asia\/Kolkata/)).toBeTruthy();
-    vi.mocked(getMe).mockResolvedValueOnce({ weartechUserId: "a@b.org", site: { id: "1", name: "Gordon Manor", timeZone: "America/Anchorage" } });
+    vi.mocked(getMe).mockResolvedValueOnce({ weartechUserId: "a@b.org", role: "site_admin", site: { id: "1", name: "Gordon Manor", timeZone: "America/Anchorage" } });
     window.dispatchEvent(new Event("analyzer:me-changed"));
     expect(await screen.findByText(/America\/Anchorage/)).toBeTruthy();
     expect(screen.getByText("Gordon Manor")).toBeTruthy(); // the header stayed up while it reloaded
