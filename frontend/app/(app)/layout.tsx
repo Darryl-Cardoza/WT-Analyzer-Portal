@@ -23,7 +23,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <Suspense fallback={<SiteHeaderFallback />}>
             <SiteHeader />
           </Suspense>
-          <main id="main" tabIndex={-1} className="mx-auto w-full max-w-screen-2xl px-4 py-8 outline-none">
+          <main id="main" tabIndex={-1} className="mx-auto w-full max-w-screen-2xl has-[[data-wide]]:max-w-none px-4 py-8 outline-none">
             {children}
           </main>
         </div>

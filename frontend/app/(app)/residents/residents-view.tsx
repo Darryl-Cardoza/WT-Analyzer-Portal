@@ -33,7 +33,7 @@ export function ResidentsView() {
   const { data, error } = useApi(loadResidents, syncs);
   if (error || meError) throw error ?? meError;
   if (!data || !me) return <ResidentsSkeleton />;
-  const zone = displayZone(choice, me.site.timeZone);
+  const zone = displayZone(choice, me.site?.timeZone ?? "UTC");
 
   const all = data.residents;
   const shown = filterResidents(all, q, alert);

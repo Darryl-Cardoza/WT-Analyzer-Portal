@@ -20,7 +20,7 @@ const reply = (residents: Resident[]) => vi.mocked(getResidents).mockResolvedVal
 beforeEach(() => {
   vi.clearAllMocks();
   query = new URLSearchParams();
-  vi.mocked(getMe).mockResolvedValue({ weartechUserId: "a@b.c", site: { id: "1", name: "Site", timeZone: "America/Los_Angeles" } });
+  vi.mocked(getMe).mockResolvedValue({ weartechUserId: "a@b.c", role: "site_admin", site: { id: "1", name: "Site", timeZone: "America/Los_Angeles" } });
 });
 
 describe("ResidentsView", () => {

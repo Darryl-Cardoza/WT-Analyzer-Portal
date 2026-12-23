@@ -1,4 +1,5 @@
 import type { AlertDetail, SearchResponse } from "./alerts";
+import type { Resident as ResidentStatus } from "./residents"; // the Residents page's rows; `Resident` below is the People page's
 import { clearToken, getRole, getSite, getToken, getUser } from "./session";
 import type { Role } from "./session";
 
@@ -201,7 +202,7 @@ export function searchAlerts(params: { email?: string; date?: string; time?: str
 }
 
 /** Every resident at the admin's site, with last location and raised alerts. */
-export const getResidents = () => apiFetch<{ count: number; residents: Resident[] }>("/residents");
+export const getResidents = () => apiFetch<{ count: number; residents: ResidentStatus[] }>("/residents");
 
 export interface FallProfile {
   softFallProbability: number | null;
