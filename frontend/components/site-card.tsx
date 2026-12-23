@@ -1,4 +1,7 @@
+import Link from "next/link";
+import { ME_CHANGED } from "@/lib/api";
 import type { SiteCard } from "@/lib/api";
+import { setSite } from "@/lib/session";
 
 export const TYPES: [value: string, label: string][] = [
   ["INDEPENDENT", "Independent"],
@@ -21,5 +24,21 @@ export function SiteCardView({ site }: { site: SiteCard }) {
         <div className="break-all">{site.email ?? "No email"}</div>
       </dl>
     </article>
+  );
+}
+
+/** The card as a link: opens the site's alerts, because a super admin works inside one site at a time. */
+export function SiteCardLink({ site }: { site: SiteCard }) {
+  return (
+    <Link
+      href="/alerts/"
+      onClick={() => {
+        setSite(site.id, site.name ?? "");
+        window.dispatchEvent(new Event(ME_CHANGED)); // the header loads the chosen site
+      }}
+      className="block h-full rounded-xl hover:ring-2 hover:ring-brand-soft focus-visible:ring-2 focus-visible:ring-brand"
+    >
+      <SiteCardView site={site} />
+    </Link>
   );
 }

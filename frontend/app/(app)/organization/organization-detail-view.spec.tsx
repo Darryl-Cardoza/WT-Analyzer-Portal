@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Component } from "react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,11 +12,12 @@ vi.mock("@/lib/api", () => {
     }
   }
   class SessionError extends Error {}
-  return { ApiError, SessionError, getOrganizationSites: vi.fn() };
+  return { ApiError, SessionError, ME_CHANGED: "me-changed", getOrganizationSites: vi.fn() };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(search) }));
 
 import { ApiError, getOrganizationSites } from "@/lib/api";
+import { getSite } from "@/lib/session";
 import { OrganizationDetailView } from "./organization-detail-view";
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -47,6 +48,15 @@ describe("OrganizationDetailView", () => {
     const cards = screen.getAllByRole("article");
     expect(cards).toHaveLength(2);
     expect(within(cards[0]).getByText("Site 1")).toBeTruthy();
+  });
+
+  it("opens a site's alerts from its card, with that site chosen", async () => {
+    render(<OrganizationDetailView />);
+    const link = await screen.findByRole("link", { name: /Site 2/ });
+    expect(link.getAttribute("href")).toBe("/alerts/");
+    link.addEventListener("click", (e) => e.preventDefault()); // jsdom cannot navigate
+    fireEvent.click(link);
+    expect(getSite()).toEqual({ id: "s2", name: "Site 2" });
   });
 
   it("says so for an organization without sites", async () => {

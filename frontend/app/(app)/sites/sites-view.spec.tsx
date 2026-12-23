@@ -14,11 +14,11 @@ vi.mock("@/lib/api", () => {
     }
   }
   class SessionError extends Error {}
-  return { ApiError, SessionError, getSites: vi.fn(), createSite: vi.fn() };
+  return { ApiError, SessionError, getSites: vi.fn(), createSite: vi.fn(), getOrganizations: vi.fn(), addSiteToOrganization: vi.fn() };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
-import { ApiError, SessionError, createSite, getSites } from "@/lib/api";
+import { ApiError, SessionError, addSiteToOrganization, createSite, getOrganizations, getSites } from "@/lib/api";
 import { SitesView } from "./sites-view";
 
 const card = (n: number, over: Partial<SiteCard> = {}): SiteCard => ({
@@ -45,6 +45,8 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getSites).mockResolvedValue({ sites: [card(1), card(2, { type: "MEMORY_CARE" })] });
+  vi.mocked(getOrganizations).mockResolvedValue({ organizations: [{ id: "o1", name: "Acme Care", siteCount: 0 }] });
+  vi.mocked(addSiteToOrganization).mockResolvedValue(undefined);
 });
 
 const fillForm = async () => {
@@ -53,6 +55,8 @@ const fillForm = async () => {
   await userEvent.type(screen.getByLabelText("Address"), "4 Main Rd");
   await userEvent.type(screen.getByLabelText("Phone"), "555-0199");
   await userEvent.selectOptions(screen.getByLabelText("Type"), "ASSISTED");
+  await screen.findByRole("option", { name: "Acme Care" });
+  await userEvent.selectOptions(screen.getByLabelText("Organization"), "o1");
 };
 
 describe("SitesView: cards", () => {
@@ -114,6 +118,7 @@ describe("SitesView: new site", () => {
 
     await waitFor(() => expect(createSite).toHaveBeenCalledWith({ name: "Oak Manor", email: "oak@manor.org", address: "4 Main Rd", contact: "555-0199", type: "ASSISTED" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Oak Manor" })).toBeTruthy();
+    expect(addSiteToOrganization).toHaveBeenCalledWith("o1", "s3");
     expect(screen.queryByRole("form", { name: "New site" })).toBeNull();
     expect(getSites).toHaveBeenCalledTimes(2);
   });
@@ -128,6 +133,20 @@ describe("SitesView: new site", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Oak Manor");
     expect((screen.getByRole("button", { name: "Create site" }) as HTMLButtonElement).disabled).toBe(false); // can be retried
     expect(getSites).toHaveBeenCalledTimes(1); // nothing was created: no reload
+  });
+
+  it("retries only the link when the site was created but linking it failed", async () => {
+    vi.mocked(createSite).mockResolvedValue(card(3));
+    vi.mocked(addSiteToOrganization).mockRejectedValueOnce(new ApiError(404, "Organization not found"));
+    render(<SitesView />);
+    await userEvent.click(await screen.findByRole("button", { name: "+ New site" }));
+    await fillForm();
+    await userEvent.click(screen.getByRole("button", { name: "Create site" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The site was created, but not added to the organization: Organization not found");
+    await userEvent.click(screen.getByRole("button", { name: "Create site" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "New site" })).toBeNull());
+    expect(createSite).toHaveBeenCalledTimes(1);
+    expect(addSiteToOrganization).toHaveBeenCalledTimes(2);
   });
 
   it("says the server cannot be reached for a network failure", async () => {

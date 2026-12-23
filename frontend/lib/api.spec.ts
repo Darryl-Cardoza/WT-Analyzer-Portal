@@ -6,7 +6,7 @@ vi.hoisted(() => {
 });
 vi.mock("./session", () => ({ getToken: vi.fn(), clearToken: vi.fn(), getRole: vi.fn(() => "site_admin"), getUser: vi.fn(() => null), getSite: vi.fn(() => null) }));
 
-import { API_URL, ApiError, PHONE, SessionError, addCaregiver, addDevice, addResident, apiFetch, apiPost, createOrganization, createSite, getAlert, getMe, getOrganizationSites, getOrganizations, getPeople, getSites, searchAlerts } from "./api";
+import { API_URL, ApiError, PHONE, SessionError, addCaregiver, addDevice, addResident, addSiteToOrganization, apiFetch, apiPost, createOrganization, createSite, getAlert, getMe, getOrganizationSites, getOrganizations, getPeople, getSites, searchAlerts } from "./api";
 import { clearToken, getRole, getSite, getToken, getUser } from "./session";
 
 const fetchMock = vi.fn();
@@ -129,6 +129,13 @@ describe("main API helpers (the super admin pages)", () => {
     expect(call().body).toEqual({ ...site, phoneConfiguration: PHONE });
   });
 
+  it("addSiteToOrganization posts both ids with this app's phone entry", async () => {
+    reply(200, { data: {} });
+    await addSiteToOrganization("o1", "s1");
+    expect(call().url).toBe(`${MAIN}/admin/add-new-site`);
+    expect(call().body).toEqual({ organizationId: "o1", siteId: "s1", phoneConfiguration: PHONE });
+  });
+
   it("createSite surfaces the API's message and keeps the session (the email is taken)", async () => {
     reply(400, { Code: 400, message: "Site already exists" });
     const err = await createSite({ name: "a", email: "a@b.c", address: "a", contact: "a", type: "ASSISTED" }).catch((e) => e);
@@ -149,13 +156,23 @@ describe("main API helpers (the super admin pages)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("getOrganizations turns the list into cards with a site count, by name", async () => {
-    reply(200, { data: [{ _id: "o2", name: "Zed Org", sites: ["a", "b"] }, { _id: "o1", name: "Alpha Org" }] });
+  it("getOrganizations counts each organization's active sites, not the ids on the list, by name", async () => {
+    const list = [{ _id: "o2", name: "Zed Org", sites: ["a", "gone"] }, { _id: "o1", name: "Alpha Org" }];
+    fetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+      const siteDetails = JSON.parse(init.body).organizationId === "o2" ? [{ _id: "a" }, { _id: "b", isActive: false }] : [];
+      return { status: 200, ok: true, json: async () => ({ data: url.endsWith("list") ? list : { _id: "x", siteDetails } }) };
+    });
     await expect(getOrganizations()).resolves.toEqual({
-      organizations: [{ id: "o1", name: "Alpha Org", siteCount: 0 }, { id: "o2", name: "Zed Org", siteCount: 2 }],
+      organizations: [{ id: "o1", name: "Alpha Org", siteCount: 0 }, { id: "o2", name: "Zed Org", siteCount: 1 }],
     });
     expect(call().url).toBe(`${MAIN}/admin/get-organization-list`);
     expect(call().body).toEqual({ phoneConfiguration: PHONE });
+  });
+
+  it("getOrganizations(false) asks for the list only", async () => {
+    reply(200, { data: [{ _id: "o1", name: "Alpha Org" }] });
+    await getOrganizations(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("createOrganization sends organizationName and returns the new card", async () => {

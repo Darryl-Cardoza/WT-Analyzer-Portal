@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { SiteCardView } from "@/components/site-card";
+import { SiteCardLink } from "@/components/site-card";
 import { ApiError, getOrganizationSites } from "@/lib/api";
 import { param } from "@/lib/alerts";
 import { useApi } from "@/lib/use-api";
@@ -49,7 +49,7 @@ export function OrganizationDetailView() {
         <ul className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {sites.map((site) => (
             <li key={site.id}>
-              <SiteCardView site={site} />
+              <SiteCardLink site={site} />
             </li>
           ))}
         </ul>

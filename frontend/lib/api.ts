@@ -167,10 +167,16 @@ interface OrganizationDoc {
 }
 const toOrganization = (d: OrganizationDoc): OrganizationCard => ({ id: d._id, name: d.name ?? null, siteCount: d.sites?.length ?? 0 });
 
-/** Every active organization, by name. */
-export const getOrganizations = async () => ({
-  organizations: (await orEmpty(mainFetch<OrganizationDoc[]>("/admin/get-organization-list", { phoneConfiguration: PHONE }))).map(toOrganization).sort(byName),
-});
+/**
+ * Every active organization, by name. The list route's `sites` also holds ids of inactive or deleted sites, so with
+ * `countSites` each count comes from the organization's details, the same sites its page shows.
+ */
+export const getOrganizations = async (countSites = true) => {
+  const organizations = (await orEmpty(mainFetch<OrganizationDoc[]>("/admin/get-organization-list", { phoneConfiguration: PHONE }))).map(toOrganization).sort(byName);
+  if (!countSites) return { organizations };
+  // ponytail: one request per organization; have the list route count active sites if there get to be many.
+  return { organizations: await Promise.all(organizations.map(async (o) => ({ ...o, siteCount: (await getOrganizationSites(o.id)).sites.length }))) };
+};
 
 /** An organization and the active sites it holds. ApiError 404 (or 400 for a malformed id) when it does not exist. */
 export async function getOrganizationSites(id: string) {
@@ -180,6 +186,9 @@ export async function getOrganizationSites(id: string) {
 
 /** Creates an empty organization. ApiError 400 carries the API's message (e.g. the name is taken). */
 export const createOrganization = async (name: string) => toOrganization(await mainFetch<OrganizationDoc>("/admin/create-organization", { organizationName: name, phoneConfiguration: PHONE }));
+
+/** Puts an existing site under an organization. */
+export const addSiteToOrganization = (organizationId: string, siteId: string) => mainFetch("/admin/add-new-site", { organizationId, siteId, phoneConfiguration: PHONE });
 
 /** One alert with its analysis. 404 (ApiError) when it does not exist or belongs to another site. */
 export const getAlert = (id: string) => apiFetch<AlertDetail>(`/alerts/${encodeURIComponent(id)}`);

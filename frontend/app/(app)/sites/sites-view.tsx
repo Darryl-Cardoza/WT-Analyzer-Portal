@@ -1,12 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiError, ME_CHANGED, SessionError, createSite, getSites } from "@/lib/api";
-import { SiteCardView, TYPES } from "@/components/site-card";
-import { setSite } from "@/lib/session";
+import { ApiError, SessionError, addSiteToOrganization, createSite, getOrganizations, getSites } from "@/lib/api";
+import { SiteCardLink, TYPES } from "@/components/site-card";
 import { useApi } from "@/lib/use-api";
 
 const input =
@@ -14,6 +12,7 @@ const input =
 
 // useApi runs this again whenever its `version` argument changes: that is how the list reloads after a site is created.
 const loadSites = () => getSites();
+const loadOrganizations = () => getOrganizations(false); // names only
 
 // Every site as a card, with a form to add one. A failure to load is thrown, so the app's error page shows it.
 export function SitesView() {
@@ -58,13 +57,7 @@ export function SitesView() {
         <ul className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {data.sites.map((site) => (
             <li key={site.id}>
-              {/* The whole card opens the site's alerts: a super admin works inside one site at a time. */}
-              <Link href="/alerts/" onClick={() => {
-                  setSite(site.id, site.name ?? "");
-                  window.dispatchEvent(new Event(ME_CHANGED)); // the header loads the chosen site
-                }} className="block h-full rounded-xl hover:ring-2 hover:ring-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
-                <SiteCardView site={site} />
-              </Link>
+              <SiteCardLink site={site} />
             </li>
           ))}
         </ul>
@@ -87,6 +80,10 @@ function NewSiteForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
   const { replace } = useRouter();
   const [error, setError] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
+  const organizations = useApi(loadOrganizations, 0);
+  const options = organizations.data?.organizations;
+  // Set once the site exists but linking it failed: submitting again only links, as a second create would be refused.
+  const createdId = useRef<string | null>(null);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,20 +92,22 @@ function NewSiteForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
     setPending(true);
     setError(undefined);
     try {
-      await createSite({
+      createdId.current ??= (await createSite({
         name: field("name"),
         email: field("email"),
         address: field("address"),
         contact: field("contact"),
         type: field("type"),
-      });
+      })).id;
+      await addSiteToOrganization(field("organization"), createdId.current);
       onCreated(); // closes this form
     } catch (e) {
       if (e instanceof SessionError) {
         replace("/login?reason=expired");
         return;
       }
-      setError(e instanceof ApiError ? e.message : "Cannot reach the server. Please try again shortly.");
+      const message = e instanceof ApiError ? e.message : "Cannot reach the server. Please try again shortly.";
+      setError(createdId.current ? `The site was created, but not added to the organization: ${message} Press the button to try adding it again.` : message);
       setPending(false);
     }
   }
@@ -121,6 +120,24 @@ function NewSiteForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
           {error}
         </p>
       )}
+      {organizations.error && (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-bad sm:col-span-2">
+          Cannot load the organizations. Close the form and try again.
+        </p>
+      )}
+      <label className="text-xs font-semibold sm:col-span-2">
+        Organization
+        <select name="organization" required defaultValue="" className={input}>
+          <option value="" disabled>
+            {!options ? "Loading organizations…" : options.length === 0 ? "Create an organization first" : "Choose an organization"}
+          </option>
+          {options?.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name ?? "Unnamed organization"}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="text-xs font-semibold">
         Name
         <input name="name" required autoComplete="off" className={input} />
@@ -158,7 +175,7 @@ function NewSiteForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
         >
           {pending ? "Creating…" : "Create site"}
         </button>
-        <button type="button" onClick={onCancel} disabled={pending} className="rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-brand-faint">
+        <button type="button" onClick={() => (createdId.current ? onCreated() : onCancel())} disabled={pending} className="rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-brand-faint">
           Cancel
         </button>
       </div>
