@@ -191,6 +191,9 @@ export function searchAlerts(params: { email?: string; date?: string; time?: str
   return apiFetch<SearchResponse>(`/alerts?${query}`);
 }
 
+/** Every resident at the admin's site, with last location and raised alerts. */
+export const getResidents = () => apiFetch<{ count: number; residents: Resident[] }>("/residents");
+
 export interface FallProfile {
   softFallProbability: number | null;
   hardFallProbability: number | null;
