@@ -313,12 +313,17 @@ export async function getPeople() {
 }
 
 /** POST a form with a photo to a main API route that needs only the key. Registering answers 200 with Code "2" when it refuses (e.g. the email is taken). */
-async function mainForm(path: string, fields: Record<string, string>, photo: File) {
+async function mainForm(path: string, fields: Record<string, unknown>, photo: File, headers: Record<string, string> = {}) {
   if (!API_KEY) throw new Error("NEXT_PUBLIC_API_KEY is not set: rebuild with it in the environment.");
   const body = new FormData();
-  for (const [key, value] of Object.entries(fields)) body.set(key, value);
+  // Joi does not turn a JSON string into an object, but multer builds one from bracket names: phoneConfiguration[brand].
+  const add = (name: string, value: unknown) => {
+    if (value !== null && typeof value === "object") for (const [k, v] of Object.entries(value)) add(`${name}[${k}]`, v);
+    else body.set(name, String(value ?? ""));
+  };
+  for (const [key, value] of Object.entries(fields)) add(key, value);
   body.set("profileImage", photo);
-  const res = await fetch(`${MAIN_API_URL}${path}`, { method: "POST", headers: { "x-api-key": API_KEY, "ngrok-skip-browser-warning": "true" }, body, cache: "no-store" });
+  const res = await fetch(`${MAIN_API_URL}${path}`, { method: "POST", headers: { "x-api-key": API_KEY, "ngrok-skip-browser-warning": "true", ...headers }, body, cache: "no-store" });
   const answer = (await res.json().catch(() => null)) as { Code?: unknown; message?: unknown } | null;
   if (!res.ok || answer?.Code !== "0") throw new ApiError(res.ok ? 400 : res.status, typeof answer?.message === "string" ? answer.message : `Request failed (${res.status})`);
 }
@@ -344,23 +349,24 @@ const person = (p: NewPerson) => ({
   emergencyContact: p.emergencyContact,
   dob: p.dob,
   userSubscription: "DETECT",
-  phoneConfiguration: JSON.stringify(PHONE),
+  phoneConfiguration: PHONE,
 });
 
 /** Registers a caregiver, then adds them to the site. */
 export async function addCaregiver(p: NewPerson) {
   const siteId = await currentSiteId();
-  const workSchedule = JSON.stringify({ startTime: "", endTime: "", days: "" });
+  const workSchedule = { startTime: "", endTime: "", days: "" };
   await mainForm("/admin/register", { ...person(p), userClass: "CAREGIVER", workSchedule, jobDescription: "", department: "" }, p.photo);
   await mainFetch("/admin/add-caregiver", { siteId, caregiverUserId: p.email.toLowerCase(), phoneConfiguration: PHONE });
 }
 
-/** Registers a resident, then adds them to the site under the given caregivers. */
-export async function addResident(p: NewPerson & { fallProfile: string; caregiverIds: string[]; baseLatitude: string; baseLongitude: string }) {
+/** Registers a resident through v3, which also puts them on the site under the caregiver and gives them their first device. v3 wants the admin's own token as `x-admin-token`. `deviceId` is 8 digits and must be new. */
+export async function addResident(p: NewPerson & { fallProfile: string; caregiverId: string; deviceId: string; baseLatitude: string; baseLongitude: string }) {
   const siteId = await currentSiteId();
-  const baseLocation = JSON.stringify({ baseLatitude: p.baseLatitude, baseLongitude: p.baseLongitude });
-  await mainForm("/auth/register", { ...person(p), userClass: "RESIDENT", fallProfile: p.fallProfile, profileColor: "#8E44AD", baseLocation }, p.photo);
-  await mainFetch("/admin/add-resident", { siteId, residentUserId: p.email.toLowerCase(), caregiverId: p.caregiverIds.join(","), phoneConfiguration: PHONE });
+  const token = getToken();
+  if (!token) throw new SessionError();
+  const baseLocation = { baseLatitude: p.baseLatitude, baseLongitude: p.baseLongitude };
+  await mainForm("/v3/auth/register", { ...person(p), userClass: "RESIDENT", siteId, caregiverId: p.caregiverId, deviceId: p.deviceId, fallProfile: p.fallProfile, baseLocation }, p.photo, { "x-admin-token": token });
 }
 
 /** Adds a device to a resident. `deviceId` is 8 digits. */

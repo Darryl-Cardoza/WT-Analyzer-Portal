@@ -328,13 +328,17 @@ describe("people of a site", () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ siteId: "s9", caregiverUserId: "a@b.org" });
   });
 
-  it("addResident registers, then adds them under the chosen caregivers", async () => {
+  it("addResident registers through v3 with the admin token, and makes no second call", async () => {
     reply(200, { Code: "0", data: {} });
-    await addResident({ ...person, fallProfile: "low", caregiverIds: ["c1", "c2"], baseLatitude: "40.5", baseLongitude: "-74.1" });
-    expect(urls()).toEqual(["/auth/register", "/admin/add-resident"]);
-    expect(fetchMock.mock.calls[0][1].body.get("fallProfile")).toBe("low");
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body.get("baseLocation"))).toEqual({ baseLatitude: "40.5", baseLongitude: "-74.1" });
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ siteId: "s9", residentUserId: "a@b.org", caregiverId: "c1,c2" });
+    await addResident({ ...person, fallProfile: "low", caregiverId: "c1", deviceId: "12345678", baseLatitude: "40.5", baseLongitude: "-74.1" });
+    expect(urls()).toEqual(["/v3/auth/register"]);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.headers["x-admin-token"]).toBe("tok");
+    const form = init.body;
+    for (const [name, value] of Object.entries({ userClass: "RESIDENT", siteId: "s9", caregiverId: "c1", deviceId: "12345678", fallProfile: "low", "baseLocation[baseLatitude]": "40.5", "baseLocation[baseLongitude]": "-74.1", "phoneConfiguration[brand]": PHONE.brand })) expect(form.get(name)).toBe(value);
+    // Nested values go out as bracket names, which is how multer builds objects (a JSON string fails the API's validation).
+    expect(form.has("baseLocation")).toBe(false);
+    expect(form.has("profileColor")).toBe(false);
   });
 
   it("a refused registration (200 with another Code, e.g. the email is taken) is an error and nothing is added to the site", async () => {

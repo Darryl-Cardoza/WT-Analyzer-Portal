@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { LocationPicker } from "@/components/location-picker";
 import { ApiError, SessionError, addCaregiver, addDevice, addResident, getPeople } from "@/lib/api";
 import type { NewPerson } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
@@ -103,8 +104,8 @@ export function PeopleView() {
             ) : (
               <Table head={["Device ID", "Name", "Resident", "Active"]}>
                 {data.residents.flatMap((r) =>
-                  r.devices.map((d) => (
-                    <tr key={`${r.id}-${d.deviceId}`} className="border-t border-line">
+                  r.devices.map((d, i) => (
+                    <tr key={`${r.id}-${d.deviceId}-${i}`}className="border-t border-line">
                       <td className="px-4 py-2 font-medium">{d.deviceId}</td>
                       <td className="px-4 py-2">{d.name ?? "—"}</td>
                       <td className="px-4 py-2">{r.name}</td>
@@ -191,6 +192,8 @@ function FormShell({ label, error, pending, onSubmit, onCancel, children }: { la
 }
 
 function PersonForm({ label, residents, caregivers = [], onCancel, onDone }: { label: string; residents?: boolean; caregivers?: { id: string; name: string }[]; onCancel: () => void; onDone: () => void }) {
+  const [lat, setLat] = useState("");
+  const [lon, setLon] = useState("");
   const { error, pending, onSubmit } = useSubmit(async (form) => {
     const person: NewPerson = {
       email: text(form, "email"),
@@ -203,7 +206,7 @@ function PersonForm({ label, residents, caregivers = [], onCancel, onDone }: { l
       photo: form.get("photo") as File,
     };
     if (residents) {
-      await addResident({ ...person, fallProfile: text(form, "fallProfile"), caregiverIds: [text(form, "caregiver")], baseLatitude: text(form, "baseLatitude"), baseLongitude: text(form, "baseLongitude") });
+      await addResident({ ...person, fallProfile: text(form, "fallProfile"), caregiverId: text(form, "caregiver"), deviceId: text(form, "deviceId"), baseLatitude: text(form, "baseLatitude"), baseLongitude: text(form, "baseLongitude") });
     } else await addCaregiver(person);
   }, onDone);
 
@@ -269,12 +272,24 @@ function PersonForm({ label, residents, caregivers = [], onCancel, onDone }: { l
             </select>
           </label>
           <label className="text-xs font-semibold">
+            Device ID
+            <input name="deviceId" required inputMode="numeric" pattern="\d{8}" title="8 digits" autoComplete="off" className={input} />
+          </label>
+          <LocationPicker
+            lat={lat}
+            lon={lon}
+            onPick={(a, o) => {
+              setLat(a);
+              setLon(o);
+            }}
+          />
+          <label className="text-xs font-semibold">
             Base latitude
-            <input name="baseLatitude" type="number" step="any" min="-90" max="90" required className={input} />
+            <input name="baseLatitude" type="number" step="any" min="-90" max="90" required value={lat} onChange={(e) => setLat(e.target.value)} className={input} />
           </label>
           <label className="text-xs font-semibold">
             Base longitude
-            <input name="baseLongitude" type="number" step="any" min="-180" max="180" required className={input} />
+            <input name="baseLongitude" type="number" step="any" min="-180" max="180" required value={lon} onChange={(e) => setLon(e.target.value)} className={input} />
           </label>
         </>
       )}
